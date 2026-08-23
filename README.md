@@ -61,7 +61,6 @@ so they form one logical cluster — a consumer that bootstraps against
 ## Running it
 
 ```bash
-cd DS-proj-2
 cp .env.example .env        # then paste your RAPIDAPI_KEY into .env
 docker compose up --build
 ```

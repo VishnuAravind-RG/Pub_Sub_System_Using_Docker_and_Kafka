@@ -7,7 +7,7 @@ const getFood = async (food) => {
         const res = await axios.get(`https://nutrition-by-api-ninjas.p.rapidapi.com/v1/nutrition?query=${food}`,{
             headers: {
                 'x-rapidapi-host': 'nutrition-by-api-ninjas.p.rapidapi.com',
-                'x-rapidapi-key': 'ec061f88cemsha7b28599fa14d82p19150cjsndfba1bae8f0f'
+                'x-rapidapi-key': process.env.RAPIDAPI_KEY
             }
         })
         .then(res => {

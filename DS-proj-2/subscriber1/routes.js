@@ -17,7 +17,7 @@ const kafka = new Kafka({
 })
 
 router.get("/", function(req,res){
-    res.render("index", food_data);
+    res.render("index", { ...food_data });
 });
 
 subscriber_name = "subscriber1"

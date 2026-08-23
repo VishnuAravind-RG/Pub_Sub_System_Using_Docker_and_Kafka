@@ -1,0 +1,27 @@
+{
+  "name": "kafka-pubsub",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Distributed publish/subscribe system built on Apache Kafka",
+  "workspaces": [
+    "shared",
+    "publisher",
+    "subscriber",
+    "topic-init"
+  ],
+  "scripts": {
+    "test": "node --test \"shared/test/**/*.test.js\" \"subscriber/test/**/*.test.js\" \"publisher/test/**/*.test.js\"",
+    "test:unit": "npm test",
+    "test:integration": "node --test --test-timeout=180000 \"test/integration/**/*.test.js\"",
+    "lint": "eslint .",
+    "up": "docker compose up --build -d",
+    "down": "docker compose down -v"
+  },
+  "devDependencies": {
+    "eslint": "^9.13.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "type": "module"
+}

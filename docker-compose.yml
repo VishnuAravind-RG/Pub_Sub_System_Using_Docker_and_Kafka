@@ -1,156 +1,196 @@
-version: '2'
+name: kafka-pubsub
+
+# ---------------------------------------------------------------------------
+# Shared broker configuration. KRaft mode: Kafka manages its own consensus via
+# an internal Raft quorum, so there is no Zookeeper here at all. Each node is
+# both a broker (serves data) and a controller (votes on cluster metadata).
+# ---------------------------------------------------------------------------
+x-kafka-common: &kafka-common
+  image: confluentinc/cp-kafka:7.7.1
+  environment: &kafka-env
+    CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+    KAFKA_PROCESS_ROLES: "broker,controller"
+    KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093"
+    KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT"
+    KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+    KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"
+    KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+    KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+    KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+    KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+  healthcheck:
+    test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+    interval: 10s
+    timeout: 10s
+    retries: 15
+    start_period: 30s
+
+x-app-common: &app-common
+  restart: unless-stopped
+  environment: &app-env
+    KAFKA_BROKERS: "kafka-1:9092,kafka-2:9092,kafka-3:9092"
+    LOG_LEVEL: "${LOG_LEVEL:-info}"
+
 services:
-  pub1:
-    build: ./pub1
-    links:
-      - "kafka-1"
-      - "kafka-2"
-      - "kafka-3"
-    container_name: publisher1
-    ports:
-      - "3010:3000"
-    env_file:
-      - .env
-  pub2:
-    build: ./pub2
-    container_name: publisher2
-    ports:
-      - "3001:3001"
-    links:
-      - "kafka-1"
-      - "kafka-2"
-      - "kafka-3"
-    env_file:
-      - .env
-  pub3:
-    build: ./pub3
-    container_name: publisher3
-    ports:
-      - "3002:3002"
-    links:
-      - "kafka-1"
-      - "kafka-2"
-      - "kafka-3"
-    env_file:
-      - .env
-  subscriber1:
-    build: ./subscriber1 
-    container_name: subscriber-1
-    ports:
-      - "4000:4000"
-  subscriber2:
-    build: ./subscriber2
-    container_name: subscriber-2
-    ports:
-      - "4001:4001"
-  subscriber3:
-    build: ./subscriber3
-    container_name: subscriber-3
-    ports:
-      - "4002:4002"
-  subscriber4:
-    build: ./subscriber4
-    container_name: subscriber-4
-    ports:
-      - "4003:4003"
-  subscriber5:
-    build: ./subscriber5
-    container_name: subscriber-5
-    ports:
-      - "4004:4004"
-  subscriber6:
-    build: ./subscriber6
-    container_name: subscriber-6
-    ports:
-      - "4005:4005"
-  subscriber7:
-    build: ./subscriber7
-    container_name: subscriber-7
-    ports:
-      - "4006:4006"
-  subscriber8:
-    build: ./subscriber8
-    container_name: subscriber-8
-    ports:
-      - "4007:4007"
-  subscriber9:
-    build: ./subscriber9
-    container_name: subscriber-9
-    ports:
-      - "4008:4008"
-  subscriber10:
-    build: ./subscriber10
-    container_name: subscriber-10
-    ports:
-      - "4009:4009"
-
-  topic-handler:
-    build: ./topicHandler
-    container_name: topichandler
-    ports:
-      - "3050:3050"
-    depends_on:
-      - "kafka-1"
-      - "kafka-2"
-      - "kafka-3"
-
-  zookeeper-1:
-    image: confluentinc/cp-zookeeper:7.5.0
-    environment:
-      ZOOKEEPER_CLIENT_PORT: 2181
-      ZOOKEEPER_TICK_TIME: 2000
-    ports:
-      - 22181:2181
-
+  # --------------------------- Kafka cluster ------------------------------
   kafka-1:
-    image: confluentinc/cp-kafka:7.5.0
-    depends_on:
-      - zookeeper-1
-      # - zookeeper-2
-      # - zookeeper-3
-
-    ports:
-      - 19092:19092
+    <<: *kafka-common
+    container_name: kafka-1
     environment:
-      KAFKA_BROKER_ID: 1
-      KAFKA_ZOOKEEPER_CONNECT: zookeeper-1:2181      
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-1:9092,PLAINTEXT_HOST://localhost:19092
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
-      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      <<: *kafka-env
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENERS: "INTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:19092"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka-1:9092,EXTERNAL://localhost:19092"
+    ports: ["19092:19092"]
+    volumes: ["kafka-1-data:/var/lib/kafka/data"]
 
   kafka-2:
-    image: confluentinc/cp-kafka:7.5.0
-    depends_on:
-      - zookeeper-1
-      # - zookeeper-2
-      # - zookeeper-3
-
-    ports:
-      - 29092:29092
+    <<: *kafka-common
+    container_name: kafka-2
     environment:
-      KAFKA_BROKER_ID: 2
-      KAFKA_ZOOKEEPER_CONNECT: zookeeper-1:2181
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:9092,PLAINTEXT_HOST://localhost:29092
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
-      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      <<: *kafka-env
+      KAFKA_NODE_ID: 2
+      KAFKA_LISTENERS: "INTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:29092"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka-2:9092,EXTERNAL://localhost:29092"
+    ports: ["29092:29092"]
+    volumes: ["kafka-2-data:/var/lib/kafka/data"]
 
   kafka-3:
-    image: confluentinc/cp-kafka:7.5.0
-    depends_on:
-      - zookeeper-1
-      # - zookeeper-2
-      # - zookeeper-3
-
-    ports:
-      - 39092:39092
+    <<: *kafka-common
+    container_name: kafka-3
     environment:
-      KAFKA_BROKER_ID: 3
-      KAFKA_ZOOKEEPER_CONNECT: zookeeper-1:2181
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:9092,PLAINTEXT_HOST://localhost:39092
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
-      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-    
-  
+      <<: *kafka-env
+      KAFKA_NODE_ID: 3
+      KAFKA_LISTENERS: "INTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:39092"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka-3:9092,EXTERNAL://localhost:39092"
+    ports: ["39092:39092"]
+    volumes: ["kafka-3-data:/var/lib/kafka/data"]
+
+  # ----------------------- One-shot topic provisioning --------------------
+  topic-init:
+    build:
+      context: .
+      dockerfile: topic-init/Dockerfile
+    container_name: topic-init
+    environment:
+      <<: *app-env
+      REPLICATION_FACTOR: 3
+    # Waits for brokers to pass their health check rather than sleeping and
+    # hoping, so provisioning never races cluster startup.
+    depends_on:
+      kafka-1: { condition: service_healthy }
+      kafka-2: { condition: service_healthy }
+      kafka-3: { condition: service_healthy }
+    restart: on-failure
+
+  # ------------------------------ Publishers ------------------------------
+  # Three instances of ONE image, differing only by which topics they own.
+  publisher-poultry:
+    <<: *app-common
+    build: { context: ., dockerfile: publisher/Dockerfile }
+    image: kafka-pubsub/publisher
+    container_name: publisher-poultry
+    environment:
+      <<: *app-env
+      PUBLISHER_NAME: publisher-poultry
+      TOPICS: "chicken"
+      PUBLISH_INTERVAL_MS: "${PUBLISH_INTERVAL_MS:-5000}"
+      RAPIDAPI_KEY: "${RAPIDAPI_KEY:-}"
+      PORT: "3000"
+    ports: ["3010:3000"]
+    depends_on:
+      topic-init: { condition: service_completed_successfully }
+
+  publisher-seafood:
+    <<: *app-common
+    build: { context: ., dockerfile: publisher/Dockerfile }
+    image: kafka-pubsub/publisher
+    container_name: publisher-seafood
+    environment:
+      <<: *app-env
+      PUBLISHER_NAME: publisher-seafood
+      TOPICS: "fish"
+      PUBLISH_INTERVAL_MS: "${PUBLISH_INTERVAL_MS:-5000}"
+      RAPIDAPI_KEY: "${RAPIDAPI_KEY:-}"
+      PORT: "3000"
+    ports: ["3011:3000"]
+    depends_on:
+      topic-init: { condition: service_completed_successfully }
+
+  publisher-redmeat:
+    <<: *app-common
+    build: { context: ., dockerfile: publisher/Dockerfile }
+    image: kafka-pubsub/publisher
+    container_name: publisher-redmeat
+    environment:
+      <<: *app-env
+      PUBLISHER_NAME: publisher-redmeat
+      TOPICS: "beef,pork"
+      PUBLISH_INTERVAL_MS: "${PUBLISH_INTERVAL_MS:-5000}"
+      RAPIDAPI_KEY: "${RAPIDAPI_KEY:-}"
+      PORT: "3000"
+    ports: ["3012:3000"]
+    depends_on:
+      topic-init: { condition: service_completed_successfully }
+
+  # ------------------------------ Subscribers -----------------------------
+  # ONE service definition, scaled to N replicas. Each replica takes the next
+  # host port from the range and derives its consumer group from its container
+  # hostname, so `--scale subscriber=10` needs no code or config changes.
+  subscriber:
+    <<: *app-common
+    build: { context: ., dockerfile: subscriber/Dockerfile }
+    image: kafka-pubsub/subscriber
+    environment:
+      <<: *app-env
+      PORT: "4000"
+    ports: ["4000-4009:4000"]
+    deploy:
+      replicas: ${SUBSCRIBER_REPLICAS:-3}
+    depends_on:
+      topic-init: { condition: service_completed_successfully }
+
+  # ----------------------------- Observability ----------------------------
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=6h"
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["9090:9090"]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    container_name: grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_DEFAULT_THEME: dark
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3300:3000"]
+    depends_on: [prometheus]
+    restart: unless-stopped
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui
+    environment:
+      KAFKA_CLUSTERS_0_NAME: pubsub
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: "kafka-1:9092,kafka-2:9092,kafka-3:9092"
+      DYNAMIC_CONFIG_ENABLED: "true"
+    ports: ["8090:8080"]
+    depends_on:
+      kafka-1: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  kafka-1-data:
+  kafka-2-data:
+  kafka-3-data:

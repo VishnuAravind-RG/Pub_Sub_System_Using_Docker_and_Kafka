@@ -1,0 +1,121 @@
+{
+  "uid": "pubsub-overview",
+  "title": "Pub/Sub Pipeline Overview",
+  "tags": ["kafka", "pubsub"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Produce rate",
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": { "unit": "reqps", "decimals": 2, "color": { "mode": "fixed", "fixedColor": "green" } }
+      },
+      "targets": [
+        { "expr": "sum(rate(pubsub_messages_produced_total[1m]))", "legendFormat": "produced/s" }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Consume rate",
+      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+      "fieldConfig": {
+        "defaults": { "unit": "reqps", "decimals": 2, "color": { "mode": "fixed", "fixedColor": "blue" } }
+      },
+      "targets": [
+        { "expr": "sum(rate(pubsub_messages_consumed_total[1m]))", "legendFormat": "consumed/s" }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Active subscriptions",
+      "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "decimals": 0 } },
+      "targets": [{ "expr": "sum(pubsub_active_subscriptions)", "legendFormat": "open consumers" }]
+    },
+    {
+      "type": "stat",
+      "title": "Dead-lettered",
+      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          }
+        }
+      },
+      "targets": [{ "expr": "sum(pubsub_dead_lettered_total) or vector(0)", "legendFormat": "DLQ" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Throughput by topic",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 5 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "fillOpacity": 12 } } },
+      "targets": [
+        {
+          "expr": "sum by (topic) (rate(pubsub_messages_produced_total[1m]))",
+          "legendFormat": "produced · {{topic}}"
+        },
+        {
+          "expr": "sum by (topic) (rate(pubsub_messages_consumed_total[1m]))",
+          "legendFormat": "consumed · {{topic}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "End-to-end latency (p50 / p95 / p99)",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 5 },
+      "fieldConfig": { "defaults": { "unit": "s", "custom": { "fillOpacity": 8 } } },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(pubsub_end_to_end_latency_seconds_bucket[5m])))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(pubsub_end_to_end_latency_seconds_bucket[5m])))",
+          "legendFormat": "p95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(pubsub_end_to_end_latency_seconds_bucket[5m])))",
+          "legendFormat": "p99"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Failures by reason",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
+      "fieldConfig": {
+        "defaults": { "unit": "reqps", "custom": { "fillOpacity": 20, "stacking": { "mode": "normal" } } }
+      },
+      "targets": [
+        {
+          "expr": "sum by (reason) (rate(pubsub_messages_failed_total[1m]))",
+          "legendFormat": "{{reason}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Upstream API latency (p95) by outcome",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, outcome) (rate(pubsub_upstream_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{outcome}}"
+        }
+      ]
+    }
+  ]
+}

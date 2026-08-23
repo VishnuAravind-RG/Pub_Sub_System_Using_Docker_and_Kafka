@@ -1,109 +1,207 @@
-# Pub/Sub System Using Docker and Kafka
+# Distributed Pub/Sub System on Apache Kafka
 
-A distributed publish/subscribe demo built on Apache Kafka. Three publisher
-services periodically pull nutrition data for a food item from an external
-API and publish it to Kafka; ten subscriber web apps let a user
-subscribe/unsubscribe to food topics from a browser and watch the data
-arrive in near real time.
+A production-shaped publish/subscribe pipeline: independent publisher services
+produce schema-validated events to a three-broker Kafka cluster (KRaft, no
+Zookeeper), and horizontally-scaled subscriber services let users subscribe and
+unsubscribe to topics at runtime while watching data arrive live.
 
-## Architecture
+Built to demonstrate the operational concerns that separate a working demo from
+a system you would actually run: contract enforcement, dead-letter handling,
+graceful shutdown, health probes, metrics, and tests that run against a real
+broker in CI.
 
 ```
-                 +-----------+   +-----------+   +-----------+
-                 |  kafka-1  |   |  kafka-2  |   |  kafka-3  |
-                 +-----+-----+   +-----+-----+   +-----+-----+
-                       |               |               |
-                       +-------+-------+-------+-------+
-                               |     zookeeper-1
-                               |
-   topic-handler (creates "fish"/"chicken" on kafka-1,
-                  "pork" on kafka-2, "beef" on kafka-3)
-
-  pub1 --produces--> chicken, fish  (kafka-1)
-  pub2 --produces--> beef           (kafka-2)
-  pub3 --produces--> pork           (kafka-3)
-
-  subscriber1..10 -- each a small Express+EJS app with its own UI.
-  Connects to kafka-1 (which, as part of the same cluster/Zookeeper
-  ensemble, serves metadata for all three brokers), lets you
-  subscribe/unsubscribe to a food topic, and renders the latest
-  protein/calories for subscribed topics.
+┌──────────────────┐   ┌──────────────────┐   ┌──────────────────┐
+│ publisher-poultry│   │ publisher-seafood│   │ publisher-redmeat│
+│    chicken       │   │      fish        │   │   beef, pork     │
+└────────┬─────────┘   └────────┬─────────┘   └────────┬─────────┘
+         │                      │                      │
+         │      schema-validated events (keyed by food)│
+         └──────────────┬───────┴──────────────────────┘
+                        ▼
+        ┌───────────────────────────────────┐
+        │   Kafka cluster (KRaft quorum)    │
+        │   kafka-1 · kafka-2 · kafka-3     │
+        │  topics: chicken fish beef pork   │
+        │  + nutrition.dlq (dead letters)   │
+        └───────────────┬───────────────────┘
+                        │  one consumer group per (instance, topic)
+         ┌──────────────┼──────────────┐
+         ▼              ▼              ▼
+   ┌──────────┐   ┌──────────┐   ┌──────────┐
+   │subscriber│   │subscriber│   │subscriber│   ← one image, N replicas
+   │   :4000  │   │   :4001  │   │   :4002  │
+   └──────────┘   └──────────┘   └──────────┘
+         │
+         └──► /metrics ──► Prometheus ──► Grafana dashboard
 ```
 
-All three Kafka brokers share a single Zookeeper instance (`zookeeper-1`),
-so they form one logical cluster — a consumer that bootstraps against
-`kafka-1` can still read topics that physically live on `kafka-2`/`kafka-3`.
+## Quick start
 
-| Service        | Container name | Host port(s)     |
-|----------------|-----------------|-------------------|
-| zookeeper-1    | -               | 22181             |
-| kafka-1        | -               | 19092             |
-| kafka-2        | -               | 29092             |
-| kafka-3        | -               | 39092             |
-| topic-handler  | topichandler    | 3050              |
-| pub1           | publisher1      | 3010 (container listens on 3000) |
-| pub2           | publisher2      | 3001              |
-| pub3           | publisher3      | 3002              |
-| subscriber1-10 | subscriber-1..10| 4000-4009         |
-
-> `pub1`'s host port was moved to 3010 because 3000 was already taken by
-> another local Docker container on this machine. Change it back to
-> `3000:3000` in `docker-compose.yml` if that's not the case for you.
-
-## Prerequisites
-
-- Docker Desktop (or Docker Engine + Compose v2)
-- A free RapidAPI key for the [Nutrition by API-Ninjas](https://rapidapi.com/api-ninjas/api/nutrition-by-api-ninjas)
-  API (only needed if you want real nutrition data to flow — the system
-  wires up and runs without one, publishers will just fail to fetch food
-  data and nothing will show in the subscriber tables).
-
-## Running it
+Requires Docker Desktop (or Docker Engine + Compose v2). **No API key needed** —
+publishers fall back to a deterministic synthetic data source when none is set.
 
 ```bash
-cp .env.example .env        # then paste your RAPIDAPI_KEY into .env
-docker compose up --build
+docker compose up --build -d
 ```
 
-Give the brokers ~30-60s to elect leaders before topics/publishers start
-working; `topic-handler` and each `pubX` wait a bit on boot before doing
-anything (see the `setInterval` guards in their `app.js`/`create_topics.js`).
-`topic-handler` is a one-shot job — it creates the four topics
-(`fish`, `chicken` on kafka-1; `pork` on kafka-2; `beef` on kafka-3) and
-then exits (code 0), so it won't show up in `docker ps` once it's done;
-that's expected, not a crash. `pub1/2/3` also have no `GET /` route, so
-hitting their root URL in a browser correctly returns 404 — the useful
-work happens on a timer in the background, not via HTTP.
+| What | Where |
+|---|---|
+| Subscriber UIs | http://localhost:4000, :4001, :4002 |
+| Grafana dashboard | http://localhost:3300 (anonymous access) |
+| Prometheus | http://localhost:9090 |
+| Kafka UI (topics, consumer groups, lag) | http://localhost:8090 |
+| Publisher health / metrics | http://localhost:3000/healthz, `/metrics` |
 
-Then open a subscriber UI, e.g. http://localhost:4000, click "Subscribe"
-on a food, and its protein/calories should populate once a publisher has
-sent data for that topic.
+Open a subscriber, click **Subscribe** on a food, and readings appear within a
+few seconds. Then watch the same traffic on the Grafana dashboard.
 
-To stop everything:
+Scale subscribers up (host ports are allocated from the `4000-4009` range):
 
 ```bash
-docker compose down
+docker compose up -d --scale subscriber=8
 ```
 
-## Known rough edges (inherited from the original project)
+For live data from the real nutrition API instead of the synthetic source, put a
+[RapidAPI](https://rapidapi.com/api-ninjas/api/nutrition-by-api-ninjas) key in
+`.env` (copy `.env.example`).
 
-- `RAPIDAPI_KEY` used to be hardcoded directly in `pub1/pub2/pub3/app.js`
-  and committed to the repo; it's now read from the environment via
-  `.env` (gitignored) — see `.env.example`.
-- `node_modules` is currently committed to git for every service. A
-  `.gitignore` has been added so *new* changes won't re-add it, but the
-  already-tracked copies haven't been removed yet.
-- `subscriber1/temp.js` is dead code (an earlier, commented-out
-  implementation) and isn't wired into the app.
-- Each subscriber's `views/index.ejs` hardcodes its own port
-  (`localhost:400X`) for its AJAX calls rather than deriving it, so
-  copy-pasting a new subscriber requires updating the view too.
-- `GET /` in each subscriber used to pass the live, shared `food_data`
-  object straight into `res.render`, which Express mutates in place
-  (adds a `_locals` key), leaking into the `/get_food_data` JSON
-  response. Fixed by passing a shallow copy instead.
-- `confluentinc/cp-kafka:latest` / `cp-zookeeper:latest` now resolve to
-  a KRaft-only Kafka release that doesn't support the
-  `KAFKA_ZOOKEEPER_CONNECT`-style config this compose file uses, so the
-  images are now pinned to `7.5.0`. Pin to a newer matching pair (and
-  migrate to KRaft) if you want a current Kafka version.
+```bash
+docker compose down -v     # stop and remove volumes
+```
+
+## Services
+
+| Service | Role |
+|---|---|
+| `publisher/` | Fetches a nutrition reading per assigned topic on an interval, wraps it in a versioned event envelope, validates it, produces it. Three compose services run the **same image** with different `TOPICS`. |
+| `subscriber/` | Express + EJS UI. Opens a Kafka consumer per subscribed topic, validates every message against the contract, maintains latest-value and rolling-aggregate views. Scaled to N replicas from one definition. |
+| `topic-init/` | One-shot idempotent job that provisions the topic layout, then exits. Reconciles rather than blindly creating, so re-running is safe. |
+| `shared/` | The message contract (JSON Schema), topic registry, logging, metrics, retry, and shutdown helpers — imported by every service so they cannot drift apart. |
+
+## Design decisions
+
+**Event envelope, not raw payloads.** Every message carries `eventId`,
+`eventType`, `schemaVersion`, `producedAt`, and `producer` alongside its
+`payload`. Consumers can trace, de-duplicate, and route without parsing domain
+data, and the payload can evolve independently of the envelope.
+
+**Contract validated on both sides.** The publisher refuses to emit an invalid
+event; the subscriber refuses to trust one. A producer bug surfaces as a
+dead-lettered message with the offending field named, rather than as corrupt
+state written silently into a store.
+
+**Dead-letter topic.** Malformed JSON and schema violations are diverted to
+`nutrition.dlq` with the rejection reason, original topic, and raw bytes
+attached. A poison message can never wedge the consumer in a crash loop, and
+nothing is lost silently.
+
+**Keyed messages.** Producing with `key = food` guarantees every reading for a
+food lands on the same partition, so their relative order is preserved — the
+standard way to get per-entity ordering without giving up parallelism.
+
+**Idempotent producer.** A network timeout that hides a successful write would
+otherwise cause a retry to duplicate the message; Kafka's idempotent producer
+de-duplicates it at the broker.
+
+**Configuration from the environment.** One image per role, configured at run
+time. This is what replaced ten copy-pasted folders whose only differences were
+a hardcoded name and port. Config is validated once at startup so a
+misconfigured container fails immediately rather than half-working.
+
+**Liveness and readiness are separate.** `/healthz` answers "is the process
+alive" (restart me if not). `/readyz` answers "should I receive traffic" — it
+fails during shutdown and while Kafka is unreachable, so a load balancer drains
+the instance before it stops accepting connections.
+
+**Graceful shutdown.** SIGTERM stops the publish loop, drains HTTP, and
+disconnects every Kafka consumer so the group rebalances immediately instead of
+waiting for a session timeout to expire.
+
+**Retry with full jitter.** Without jitter, every client that failed during one
+broker hiccup retries at the same instant and stampedes the recovering service.
+Permanent failures (a rejected API key) are typed distinctly and never retried.
+
+## Engineering notes: bugs found and fixed
+
+Behaviours discovered while hardening the original implementation, each now
+covered by a regression test.
+
+**Leaked Kafka consumers on unsubscribe.** `unsubscribe` removed a topic from an
+array but never disconnected its consumer. Every subscribe/unsubscribe cycle
+leaked a live consumer, and re-subscribing added a *second* member to the same
+group, forcing a rebalance on every toggle. Reproduced by describing the group
+after three cycles — three members, one holding zero partitions. Subscriptions
+are now tracked in a map, `unsubscribe` disconnects, and `subscribe` is
+idempotent. Covered by both a unit test and an integration test that asserts the
+member actually leaves the group.
+
+**Head-of-line blocking across topics.** A publisher owning multiple topics
+fetched them sequentially, so a topic exhausting its retry budget delayed every
+topic behind it. Found by a test asserting "one failing topic must not stop the
+others" — which failed against the original code. Topics are now published
+concurrently.
+
+**Express mutating shared state during render.** `res.render("index", food_data)`
+passed the live state object as template locals; Express writes `_locals` into
+it, which then leaked into the JSON API response.
+
+**Unhandled promise rejections.** Every failed upstream call produced an
+unhandled rejection warning and no recovery. Failures are now typed, retried
+where retryable, counted as metrics, and surfaced through a shutdown handler.
+
+**Broker startup handled by `setTimeout`.** Provisioning slept 60 seconds and
+hoped the cluster was ready. Replaced with health-gated `depends_on` and
+connection retry with backoff.
+
+**Dependencies committed to version control.** 11,669 of 11,803 tracked files
+were `node_modules`.
+
+## Testing
+
+```bash
+npm test               # unit tests — fakes, no broker required
+npm run test:integration   # against a real Kafka broker
+bash scripts/smoke-test.sh # end-to-end against the running stack
+```
+
+Unit tests use in-memory doubles and cover the subscription lifecycle, contract
+enforcement, retry semantics, store bounds, and config validation. Integration
+tests run against a real broker and cover what fakes cannot: consumer group
+membership, partition assignment for keyed messages, pub/sub fan-out across
+independent groups, and dead-letter routing.
+
+CI runs unit tests, integration tests against a real Kafka service container,
+builds all three images, and finally stands up the whole compose stack and runs
+an end-to-end smoke test.
+
+## Observability
+
+Every service exposes Prometheus metrics at `/metrics`:
+
+| Metric | Meaning |
+|---|---|
+| `pubsub_messages_produced_total` | Messages written to Kafka, by topic |
+| `pubsub_messages_consumed_total` | Messages handled, by topic |
+| `pubsub_messages_failed_total` | Failures, by topic and reason |
+| `pubsub_dead_lettered_total` | Messages diverted to the DLQ |
+| `pubsub_active_subscriptions` | Open consumers — the gauge that would have exposed the leak |
+| `pubsub_end_to_end_latency_seconds` | Histogram from `producedAt` to handling |
+| `pubsub_upstream_request_duration_seconds` | Upstream API latency by outcome |
+
+Prometheus discovers scaled subscriber replicas by DNS, so scaling up or down
+requires no config change. The provisioned Grafana dashboard shows throughput,
+p50/p95/p99 end-to-end latency, failures by reason, and DLQ volume.
+
+## Project layout
+
+```
+├── shared/          contract, topic registry, logging, metrics, retry, shutdown
+├── publisher/       fetch → validate → produce loop
+├── subscriber/      consumer lifecycle, HTTP API, UI
+├── topic-init/      idempotent topic provisioning
+├── observability/   Prometheus config, provisioned Grafana dashboard
+├── test/            integration tests (real broker)
+├── scripts/         end-to-end smoke test
+└── .github/         CI pipeline
+```

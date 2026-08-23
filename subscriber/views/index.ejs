@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Subscriber · <%= subscriberName %></title>
+  <style>
+    :root {
+      --bg: #0f1117; --panel: #181b24; --border: #262b38;
+      --text: #e6e9ef; --muted: #9aa3b5; --accent: #5b9dff;
+      --ok: #3ecf8e; --danger: #f2555a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 2rem 1.25rem; background: var(--bg); color: var(--text);
+      font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    .wrap { max-width: 900px; margin: 0 auto; }
+    header { margin-bottom: 1.75rem; }
+    h1 { margin: 0 0 .35rem; font-size: 1.35rem; letter-spacing: -.01em; }
+    .sub { color: var(--muted); font-size: .875rem; }
+    .pill {
+      display: inline-block; padding: .15rem .55rem; border-radius: 999px;
+      background: #1f2a3d; color: var(--accent); font-size: .78rem;
+      font-family: ui-monospace, monospace;
+    }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 1.1rem 1.25rem; margin-bottom: 1.1rem;
+    }
+    h2 { margin: 0 0 .9rem; font-size: .8rem; text-transform: uppercase;
+         letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+    .topics { display: flex; flex-wrap: wrap; gap: .6rem; }
+    .topic {
+      display: flex; align-items: center; gap: .6rem; padding: .5rem .75rem;
+      border: 1px solid var(--border); border-radius: 8px; background: #12151d;
+    }
+    .topic-name { font-weight: 600; text-transform: capitalize; min-width: 4.2rem; }
+    button {
+      font: inherit; font-size: .82rem; padding: .32rem .7rem; border-radius: 6px;
+      border: 1px solid var(--border); background: #222736; color: var(--text);
+      cursor: pointer; transition: .15s;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: .4; cursor: not-allowed; }
+    button.on { background: rgba(62,207,142,.14); border-color: var(--ok); color: var(--ok); }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+    th, td { padding: .55rem .5rem; text-align: right; border-bottom: 1px solid var(--border); }
+    th:first-child, td:first-child { text-align: left; text-transform: capitalize; font-weight: 600; }
+    th { color: var(--muted); font-weight: 600; font-size: .76rem;
+         text-transform: uppercase; letter-spacing: .05em; }
+    tbody tr:last-child td { border-bottom: none; }
+    .num { font-variant-numeric: tabular-nums; font-family: ui-monospace, monospace; }
+    .empty { color: var(--muted); font-size: .875rem; padding: .5rem 0; }
+    .agg { color: var(--muted); font-size: .78rem; }
+    footer { color: var(--muted); font-size: .78rem; margin-top: 1.5rem; }
+    footer a { color: var(--accent); }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Nutrition Subscriber</h1>
+    <div class="sub">
+      instance <span class="pill"><%= subscriberName %></span>
+      &middot; consumer group <span class="pill"><%= subscriberName %>_&lt;topic&gt;</span>
+    </div>
+  </header>
+
+  <div class="card">
+    <h2>Topics</h2>
+    <div class="topics" id="topics">
+      <% topics.forEach(function (topic) { %>
+        <div class="topic">
+          <span class="topic-name"><%= topic %></span>
+          <button data-topic="<%= topic %>" data-action="toggle">Subscribe</button>
+        </div>
+      <% }); %>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Live data</h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Food</th><th>Calories</th><th>Protein</th>
+            <th>Fat</th><th>Carbs</th><th>Window avg</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="empty">No subscriptions yet — subscribe to a topic above.</div>
+  </div>
+
+  <footer>
+    <a href="/metrics">/metrics</a> &middot;
+    <a href="/readyz">/readyz</a> &middot;
+    <a href="/api/nutrition">/api/nutrition</a>
+  </footer>
+</div>
+
+<script>
+  // Same-origin relative paths: the page works on whatever port/host this
+  // instance happens to be published on, so scaling to N replicas needs no
+  // per-instance edits.
+  const subscribed = new Set();
+
+  async function call(path, body) {
+    const res = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+    return res.json();
+  }
+
+  document.getElementById("topics").addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-action='toggle']");
+    if (!button) return;
+    const topic = button.dataset.topic;
+    const isOn = subscribed.has(topic);
+    button.disabled = true;
+    try {
+      await call(isOn ? "/api/unsubscribe" : "/api/subscribe", { topic });
+      if (isOn) subscribed.delete(topic); else subscribed.add(topic);
+      button.textContent = isOn ? "Subscribe" : "Unsubscribe";
+      button.classList.toggle("on", !isOn);
+      if (isOn) render();
+    } catch (err) {
+      alert("Failed: " + err.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  const fmt = (v) => (v === null || v === undefined ? "—" : Number(v).toFixed(1));
+
+  async function render() {
+    let data = {};
+    try {
+      data = (await (await fetch("/api/nutrition")).json()).data || {};
+    } catch { /* transient; next tick retries */ }
+
+    const visible = Object.entries(data).filter(([topic]) => subscribed.has(topic));
+    document.getElementById("empty").style.display = visible.length ? "none" : "block";
+    document.getElementById("rows").innerHTML = visible.map(([topic, d]) => `
+      <tr>
+        <td>${topic}</td>
+        <td class="num">${fmt(d.caloriesKcal)}</td>
+        <td class="num">${fmt(d.proteinG)} g</td>
+        <td class="num">${fmt(d.fatG)}</td>
+        <td class="num">${fmt(d.carbohydratesG)}</td>
+        <td class="num agg">${d.aggregates
+          ? fmt(d.aggregates.avgProteinG) + " g · n=" + d.aggregates.sampleCount
+          : "—"}</td>
+      </tr>`).join("");
+  }
+
+  setInterval(render, 1000);
+  render();
+</script>
+</body>
+</html>

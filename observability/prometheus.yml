@@ -1,0 +1,29 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Subscribers are scaled replicas with no fixed hostnames, so they are
+  # discovered via Docker's internal DNS: an A-record lookup on the compose
+  # service name returns every replica's IP. Scaling up or down is picked up
+  # automatically with no config change.
+  - job_name: subscribers
+    dns_sd_configs:
+      - names: ["subscriber"]
+        type: A
+        port: 4000
+        refresh_interval: 10s
+
+  # Publishers are fixed named services, so a static list is simpler than
+  # discovery. All three listen on 3000 inside the network; only their
+  # published host ports differ.
+  - job_name: publishers
+    static_configs:
+      - targets:
+          - "publisher-poultry:3000"
+          - "publisher-seafood:3000"
+          - "publisher-redmeat:3000"
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

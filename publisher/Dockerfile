@@ -1,4 +1,4 @@
-FROM node:20-alpine AS deps
+FROM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json* ./
 COPY shared/package.json ./shared/
@@ -7,7 +7,7 @@ COPY publisher/package.json ./publisher/
 COPY topic-init/package.json ./topic-init/
 RUN npm install --omit=dev --workspaces --include-workspace-root
 
-FROM node:20-alpine AS runtime
+FROM node:22-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 RUN apk add --no-cache curl

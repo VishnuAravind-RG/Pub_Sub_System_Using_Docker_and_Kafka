@@ -1,5 +1,5 @@
 # Build context is the repo root so the workspace's shared package is available.
-FROM node:20-alpine AS deps
+FROM node:22-alpine AS deps
 WORKDIR /app
 # Copy manifests only first: this layer is cached and only re-runs when a
 # dependency actually changes, not on every source edit.
@@ -10,7 +10,7 @@ COPY publisher/package.json ./publisher/
 COPY topic-init/package.json ./topic-init/
 RUN npm install --omit=dev --workspaces --include-workspace-root
 
-FROM node:20-alpine AS runtime
+FROM node:22-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 RUN apk add --no-cache curl

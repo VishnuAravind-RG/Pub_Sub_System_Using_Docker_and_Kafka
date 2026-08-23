@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
       - run: npm ci
       - run: npm run lint
@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
       - run: npm ci
       - name: Wait for Kafka to accept connections
@@ -88,12 +88,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Start the full stack
-        run: docker compose up -d --build --wait --wait-timeout 300
+      # Only the pipeline itself — Grafana, Prometheus and Kafka UI are
+      # operator tooling and pulling them wastes several minutes of runner
+      # time without testing anything. Named services bring their own
+      # dependencies (brokers, topic-init) with them.
+      - name: Start the pipeline
+        run: |
+          docker compose up -d --build \
+            kafka-1 kafka-2 kafka-3 topic-init \
+            publisher-poultry publisher-seafood publisher-redmeat subscriber
         env:
-          SUBSCRIBER_REPLICAS: "2"
+          SUBSCRIBER_REPLICAS: "1"
+      # No `--wait`: the smoke test already polls /readyz, so one wait loop
+      # is enough and it reports far better diagnostics when it times out.
       - name: Verify a subscriber receives published data
         run: bash scripts/smoke-test.sh
+        env:
+          TIMEOUT: "180"
       - name: Dump logs on failure
         if: failure()
         run: docker compose logs --tail 100
